@@ -24,7 +24,7 @@ use crate::query::to_order_by_exprs_with_select;
 use crate::utils::{
     check_columns_satisfy_exprs, extract_aliases, rebase_expr, resolve_aliases_to_exprs,
     resolve_columns, resolve_positions_to_exprs, rewrite_recursive_unnests_bottom_up,
-    CheckColumnsSatisfyExprsPurpose,
+    CheckColumnsSatisfyExprsPurpose, DedupedProjection,
 };
 
 use datafusion_common::error::DataFusionErrorBuilder;
@@ -315,7 +315,7 @@ impl<S: ContextProvider> SqlToRel<'_, S> {
             let mut unnest_columns = IndexMap::new();
             // from which column used for projection, before the unnest happen
             // including non unnest column and unnest column
-            let mut inner_projection_exprs = vec![];
+            let mut inner_projection_exprs = DedupedProjection::default();
 
             // expr returned here maybe different from the originals in inner_projection_exprs
             // for example:
@@ -359,7 +359,7 @@ impl<S: ContextProvider> SqlToRel<'_, S> {
                     unnest_col_vec.push(col);
                 }
                 let plan = LogicalPlanBuilder::from(intermediate_plan)
-                    .project(inner_projection_exprs)?
+                    .project(inner_projection_exprs.into_exprs())?
                     .unnest_columns_with_options(unnest_col_vec, unnest_options)?
                     .build()?;
                 intermediate_plan = plan;
@@ -433,7 +433,7 @@ impl<S: ContextProvider> SqlToRel<'_, S> {
 
         loop {
             let mut unnest_columns = IndexMap::new();
-            let mut inner_projection_exprs = vec![];
+            let mut inner_projection_exprs = DedupedProjection::default();
 
             let outer_projection_exprs = rewrite_recursive_unnests_bottom_up(
                 &intermediate_plan,
@@ -465,7 +465,7 @@ impl<S: ContextProvider> SqlToRel<'_, S> {
                         columns
                     }
                 };
-                projection_exprs.extend(inner_projection_exprs);
+                projection_exprs.extend(inner_projection_exprs.into_exprs());
 
                 let mut unnest_col_vec = vec![];
 
